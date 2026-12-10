@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "package_id": "com.gamehub.stardew.npc_map_locations",
+  "kind": "mod",
+  "version": "1.0.0",
+  "name": "NPC Map Locations",
+  "description": "Displays live villager head portraits, quest/birthday indicators, and hover tooltips on the Stardew Valley 1.6 world map, plus a toggleable compact HUD tracker.",
+  "authors": [
+    "Bouhm",
+    "GameHub Adaptation"
+  ],
+  "game": {
+    "id": "steam:413150"
+  },
+  "environment": {
+    "game_os": [
+      "windows"
+    ],
+    "arches": [
+      "x64"
+    ]
+  },
+  "requires_interfaces": {
+    "gamehub.plugin": "^1.0.0",
+    "gamehub.writeback": "^1.0.0"
+  },
+  "uses": {
+    "gamehub.plugin": [
+      {
+        "entry": "NPCMapLocations.ghmod.dll",
+        "kind": "managed",
+        "enabled_by_default": true,
+        "config_file": "config.json"
+      }
+    ],
+    "gamehub.writeback": [
+      {
+        "path": "GameHubMods/com.gamehub.stardew.npc_map_locations/config.json",
+        "root": "game_dir",
+        "persist": true
+      }
+    ]
+  }
+}

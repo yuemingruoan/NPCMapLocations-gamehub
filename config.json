@@ -1,0 +1,11 @@
+{
+  "ShowMinimap": true,
+  "ToggleKey": "Tab",
+  "ShowQuests": true,
+  "OnlyMetNpcs": false,
+  "ShowHiddenVillagers": false,
+  "UseSpriteMugshots": false,
+  "MinimapX": 16,
+  "MinimapY": 16,
+  "MaxMinimapEntries": 10
+}
