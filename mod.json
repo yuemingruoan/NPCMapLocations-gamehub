@@ -2,7 +2,7 @@
   "schema_version": 1,
   "package_id": "com.gamehub.stardew.npc_map_locations",
   "kind": "mod",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "name": "NPC Map Locations",
   "description": "Displays live villager head portraits, quest/birthday indicators, and hover tooltips on the Stardew Valley 1.6 world map, plus a toggleable compact HUD tracker.",
   "authors": ["Bouhm", "时雨"],

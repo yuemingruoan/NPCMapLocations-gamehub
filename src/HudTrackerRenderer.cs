@@ -1,6 +1,7 @@
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using StardewValley;
+using StardewValley.Locations;
 using StardewValley.Menus;
 
 namespace NPCMapLocations;
@@ -47,6 +48,10 @@ internal sealed class HudTrackerRenderer
 
         int x = Math.Max(8, config.MinimapX);
         int y = Math.Max(8, config.MinimapY);
+
+        // Avoid overlapping the vanilla mine/volcano floor counter drawn at the top-left corner.
+        if ((playerLoc is MineShaft || playerLoc is VolcanoDungeon) && x < 140 && y < 92)
+            y = 92;
 
         // Clamp within UI viewport
         if (x + PanelWidth > Game1.uiViewport.Width - 8)
