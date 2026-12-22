@@ -37,6 +37,14 @@ internal sealed class MapOverlayRenderer
 
         string regionId = mapPage.mapRegion.Id;
         Rectangle mapBounds = mapPage.mapBounds;
+        // Stardew 1.6 MapRegion.GetMapPixelBounds() stores screen-space (X, Y) but divides (Width, Height) by 4,
+        // while MapAreaPosition.GetMapPixelPosition() returns 4x screen pixels relative to (mapBounds.X, mapBounds.Y).
+        int mapScreenWidth = mapBounds.Width * 4;
+        int mapScreenHeight = mapBounds.Height * 4;
+        int minX = mapBounds.Left + HalfMarker;
+        int maxX = Math.Max(minX, mapBounds.Left + mapScreenWidth - HalfMarker);
+        int minY = mapBounds.Top + HalfMarker;
+        int maxY = Math.Max(minY, mapBounds.Top + mapScreenHeight - HalfMarker);
 
         _drawnMarkers.Clear();
         var clusterCounts = new Dictionary<(int Bx, int By), int>();
@@ -62,8 +70,8 @@ internal sealed class MapOverlayRenderer
             int centerY = baseY + offset.Y * (1 + ring);
 
             // Clamp within visible map bounds with slight margin.
-            centerX = Math.Clamp(centerX, mapBounds.Left + HalfMarker, mapBounds.Right - HalfMarker);
-            centerY = Math.Clamp(centerY, mapBounds.Top + HalfMarker, mapBounds.Bottom - HalfMarker);
+            centerX = Math.Clamp(centerX, minX, maxX);
+            centerY = Math.Clamp(centerY, minY, maxY);
 
             var rect = new Rectangle(centerX - HalfMarker, centerY - HalfMarker, MarkerSize, MarkerSize);
             _drawnMarkers.Add((entry, rect));
