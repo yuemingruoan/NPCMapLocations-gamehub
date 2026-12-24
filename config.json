@@ -7,5 +7,7 @@
   "UseSpriteMugshots": false,
   "MinimapX": 16,
   "MinimapY": 16,
-  "MaxMinimapEntries": 10
+  "MaxMinimapEntries": 12,
+  "PrevPageKey": "OemOpenBrackets",
+  "NextPageKey": "OemCloseBrackets"
 }

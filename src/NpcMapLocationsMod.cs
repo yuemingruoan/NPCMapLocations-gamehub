@@ -1,5 +1,6 @@
 using GameHub.ModRuntime;
 using Microsoft.Xna.Framework.Graphics;
+using Microsoft.Xna.Framework.Input;
 using StardewValley;
 using StardewValley.Menus;
 
@@ -12,6 +13,8 @@ public sealed class NpcMapLocationsMod : IGameHubMod
     private readonly NpcTracker _tracker = new();
     private readonly MapOverlayRenderer _mapRenderer = new();
     private readonly HudTrackerRenderer _hudRenderer = new();
+    private bool _scrollInitialized;
+    private int _lastScrollWheelValue;
 
     public void Initialize(IGameHubHost host)
     {
@@ -34,11 +37,16 @@ public sealed class NpcMapLocationsMod : IGameHubMod
             (_, _) => ToggleMinimap());
 
         _host.Console.RegisterCommand(
+            "npc_map_page",
+            "Navigates the NPC HUD tracker pages. Usage: npc_map_page <next|prev|pageNumber>",
+            (_, args) => HandlePageCommand(args));
+
+        _host.Console.RegisterCommand(
             "npc_map_find",
             "Logs the live location and tile coordinates of a villager. Usage: npc_map_find <name>",
             (_, args) => HandleFindCommand(args));
 
-        _host.Log.Info($"NPC Map Locations initialized (ToggleKey={_config.ToggleKey}, ShowMinimap={_config.ShowMinimap}, OnlyMetNpcs={_config.OnlyMetNpcs}).");
+        _host.Log.Info($"NPC Map Locations initialized (ToggleKey={_config.ToggleKey}, PrevPageKey={_config.PrevPageKey}, NextPageKey={_config.NextPageKey}, ShowMinimap={_config.ShowMinimap}, OnlyMetNpcs={_config.OnlyMetNpcs}).");
     }
 
     public void Shutdown()
@@ -60,11 +68,15 @@ public sealed class NpcMapLocationsMod : IGameHubMod
 
     private void OnSaveLoaded(object? sender, GhSaveLoadedEventArgs e)
     {
+        _hudRenderer.ResetPage();
+        _scrollInitialized = false;
         _tracker.Refresh(_config);
     }
 
     private void OnReturnedToTitle(object? sender, GhReturnedToTitleEventArgs e)
     {
+        _hudRenderer.ResetPage();
+        _scrollInitialized = false;
         _tracker.Clear();
     }
 
@@ -89,6 +101,8 @@ public sealed class NpcMapLocationsMod : IGameHubMod
         if (!Game1.hasLoadedGame)
             return;
 
+        HandleHudScrollWheel();
+
         // Refresh at 4 Hz (every 15 ticks) for smooth live map tracking without overhead.
         if (e.IsMultipleOf(15))
             _tracker.Refresh(_config);
@@ -103,7 +117,111 @@ public sealed class NpcMapLocationsMod : IGameHubMod
         {
             ToggleMinimap();
             _host.Input.Suppress(e.Button);
+            return;
         }
+
+        if (!_config.ShowMinimap || !Game1.displayHUD)
+            return;
+
+        if (e.Button == GhButton.MouseLeft)
+        {
+            int mx = (int)MathF.Round(e.Cursor.ScreenX);
+            int my = (int)MathF.Round(e.Cursor.ScreenY);
+            if (_hudRenderer.TryHandleClick(mx, my) != 0)
+            {
+                PlayPageSound();
+                _host.Input.Suppress(GhButton.MouseLeft);
+            }
+            return;
+        }
+
+        if (e.Button == _config.ResolvePrevPageButton() || e.Button == GhButton.PageUp)
+        {
+            if (_hudRenderer.PreviousPage())
+            {
+                PlayPageSound();
+                _host.Input.Suppress(e.Button);
+            }
+            return;
+        }
+
+        if (e.Button == _config.ResolveNextPageButton() || e.Button == GhButton.PageDown)
+        {
+            if (_hudRenderer.NextPage())
+            {
+                PlayPageSound();
+                _host.Input.Suppress(e.Button);
+            }
+        }
+    }
+
+    private void HandleHudScrollWheel()
+    {
+        int scroll;
+        try
+        {
+            scroll = Mouse.GetState().ScrollWheelValue;
+        }
+        catch
+        {
+            return;
+        }
+
+        if (!_scrollInitialized)
+        {
+            _lastScrollWheelValue = scroll;
+            _scrollInitialized = true;
+            return;
+        }
+
+        int delta = scroll - _lastScrollWheelValue;
+        _lastScrollWheelValue = scroll;
+
+        if (delta == 0 || !_config.ShowMinimap || !Game1.displayHUD || Game1.eventUp || Game1.activeClickableMenu != null)
+            return;
+
+        if (_hudRenderer.TotalPages <= 1)
+            return;
+
+        int mx = Game1.getMouseX(true);
+        int my = Game1.getMouseY(true);
+        if (!_hudRenderer.IsPointInPanel(mx, my))
+            return;
+
+        bool turned = delta < 0 ? _hudRenderer.NextPage() : _hudRenderer.PreviousPage();
+        if (turned)
+            PlayPageSound();
+    }
+
+    private static void PlayPageSound()
+    {
+        try
+        {
+            Game1.playSound("smallSelect");
+        }
+        catch
+        {
+            // Ignore audio playback issues.
+        }
+    }
+
+    private void HandlePageCommand(string[] args)
+    {
+        if (!Game1.hasLoadedGame)
+        {
+            _host.Log.Warn("Load a save before running npc_map_page.");
+            return;
+        }
+
+        string arg = args.Length > 0 ? args[0].Trim() : "next";
+        if (string.Equals(arg, "next", StringComparison.OrdinalIgnoreCase))
+            _hudRenderer.NextPage();
+        else if (string.Equals(arg, "prev", StringComparison.OrdinalIgnoreCase))
+            _hudRenderer.PreviousPage();
+        else if (int.TryParse(arg, out int page))
+            _hudRenderer.SetPage(page);
+
+        _host.Log.Info($"NPC Tracker page: {_hudRenderer.CurrentPage + 1}/{_hudRenderer.TotalPages} ({_hudRenderer.LastTotalTracked} tracked).");
     }
 
     private void OnRenderedActiveMenu(object? sender, GhRenderedEventArgs e)

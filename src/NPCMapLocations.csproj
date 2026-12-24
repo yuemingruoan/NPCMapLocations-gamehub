@@ -3,6 +3,8 @@
     <TargetFramework>net6.0</TargetFramework>
     <AssemblyName>NPCMapLocations.ghmod</AssemblyName>
     <RootNamespace>NPCMapLocations</RootNamespace>
+    <Version>1.0.3</Version>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>10.0</LangVersion>

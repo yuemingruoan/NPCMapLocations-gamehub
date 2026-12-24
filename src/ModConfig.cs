@@ -12,12 +12,34 @@ public sealed class ModConfig
     public bool UseSpriteMugshots { get; set; } = false;
     public int MinimapX { get; set; } = 16;
     public int MinimapY { get; set; } = 16;
-    public int MaxMinimapEntries { get; set; } = 10;
+    public int MaxMinimapEntries { get; set; } = 12;
+    public string PrevPageKey { get; set; } = "OemOpenBrackets";
+    public string NextPageKey { get; set; } = "OemCloseBrackets";
 
     public GhButton ResolveToggleButton()
     {
-        if (Enum.TryParse<GhButton>(ToggleKey, ignoreCase: true, out var parsed) && parsed != GhButton.None)
+        return ResolveButton(ToggleKey, GhButton.Tab);
+    }
+
+    public GhButton ResolvePrevPageButton()
+    {
+        return ResolveButton(PrevPageKey, GhButton.OemOpenBrackets);
+    }
+
+    public GhButton ResolveNextPageButton()
+    {
+        return ResolveButton(NextPageKey, GhButton.OemCloseBrackets);
+    }
+
+    private static GhButton ResolveButton(string? keyName, GhButton fallback)
+    {
+        if (!string.IsNullOrWhiteSpace(keyName)
+            && Enum.TryParse<GhButton>(keyName, ignoreCase: true, out var parsed)
+            && parsed != GhButton.None)
+        {
             return parsed;
-        return GhButton.Tab;
+        }
+
+        return fallback;
     }
 }

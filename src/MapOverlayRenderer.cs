@@ -8,22 +8,16 @@ namespace NPCMapLocations;
 
 internal sealed class MapOverlayRenderer
 {
-    private const int MarkerSize = 34;
+    internal const int MarkerSize = 30;
     private const int HalfMarker = MarkerSize / 2;
-    private const int ClusterBucketSize = 18;
+    private const int BorderThickness = 2;
+    private const int ViewportPadding = 4;
+    // 30px portrait + 4px outer border (2px each side) + 4px clean breathing gap = 38px center-to-center.
+    internal const int MinMarkerSpacing = MarkerSize + BorderThickness * 2 + 4;
+    private const int FallbackSpacing = MarkerSize + BorderThickness * 2;
+    private const int TightFallbackSpacing = MarkerSize;
 
-    private static readonly Point[] ClusterOffsets =
-    {
-        Point.Zero,
-        new Point(16, -12),
-        new Point(-16, -12),
-        new Point(16, 12),
-        new Point(-16, 12),
-        new Point(0, -20),
-        new Point(0, 20),
-        new Point(24, 0),
-        new Point(-24, 0)
-    };
+    private static readonly Point[] SpiralHalfStepOffsets = BuildSpiralOffsets(maxSteps: 10);
 
     private static readonly Rectangle QuestExclamationSource = new(395, 497, 3, 8);
     private static readonly Rectangle GiftIconSource = new(147, 412, 10, 11);
@@ -41,41 +35,54 @@ internal sealed class MapOverlayRenderer
         // while MapAreaPosition.GetMapPixelPosition() returns 4x screen pixels relative to (mapBounds.X, mapBounds.Y).
         int mapScreenWidth = mapBounds.Width * 4;
         int mapScreenHeight = mapBounds.Height * 4;
-        int minX = mapBounds.Left + HalfMarker;
-        int maxX = Math.Max(minX, mapBounds.Left + mapScreenWidth - HalfMarker);
-        int minY = mapBounds.Top + HalfMarker;
-        int maxY = Math.Max(minY, mapBounds.Top + mapScreenHeight - HalfMarker);
+        int margin = HalfMarker + BorderThickness + ViewportPadding;
+        int minX = mapBounds.Left + margin;
+        int maxX = Math.Max(minX, mapBounds.Left + mapScreenWidth - margin);
+        int minY = mapBounds.Top + margin;
+        int maxY = Math.Max(minY, mapBounds.Top + mapScreenHeight - margin);
+        var clampBounds = new Rectangle(minX, minY, Math.Max(0, maxX - minX), Math.Max(0, maxY - minY));
 
         _drawnMarkers.Clear();
-        var clusterCounts = new Dictionary<(int Bx, int By), int>();
 
-        int mouseX = Game1.getMouseX(true);
-        int mouseY = Game1.getMouseY(true);
-
+        // Filter to this map region and sort deterministically so markers never jitter between refresh ticks.
+        var regionEntries = new List<(TrackedNpc Entry, Point Anchor)>();
         foreach (var entry in npcs)
         {
             if (entry.MapPixelPosition == null || !string.Equals(entry.MapRegionId, regionId, StringComparison.OrdinalIgnoreCase))
                 continue;
 
-            int baseX = mapBounds.X + (int)MathF.Round(entry.MapPixelPosition.Value.X);
-            int baseY = mapBounds.Y + (int)MathF.Round(entry.MapPixelPosition.Value.Y);
-
-            var bucket = (baseX / ClusterBucketSize, baseY / ClusterBucketSize);
-            clusterCounts.TryGetValue(bucket, out int slotIndex);
-            clusterCounts[bucket] = slotIndex + 1;
-
-            Point offset = ClusterOffsets[slotIndex % ClusterOffsets.Length];
-            int ring = slotIndex / ClusterOffsets.Length;
-            int centerX = baseX + offset.X * (1 + ring);
-            int centerY = baseY + offset.Y * (1 + ring);
-
-            // Clamp within visible map bounds with slight margin.
-            centerX = Math.Clamp(centerX, minX, maxX);
-            centerY = Math.Clamp(centerY, minY, maxY);
-
-            var rect = new Rectangle(centerX - HalfMarker, centerY - HalfMarker, MarkerSize, MarkerSize);
-            _drawnMarkers.Add((entry, rect));
+            int anchorX = mapBounds.X + (int)MathF.Round(entry.MapPixelPosition.Value.X);
+            int anchorY = mapBounds.Y + (int)MathF.Round(entry.MapPixelPosition.Value.Y);
+            regionEntries.Add((entry, new Point(anchorX, anchorY)));
         }
+
+        if (regionEntries.Count == 0)
+            return;
+
+        regionEntries.Sort((a, bItem) =>
+        {
+            int cmp = bItem.Entry.HasActiveQuest.CompareTo(a.Entry.HasActiveQuest);
+            if (cmp != 0) return cmp;
+            cmp = bItem.Entry.IsBirthday.CompareTo(a.Entry.IsBirthday);
+            if (cmp != 0) return cmp;
+            return string.Compare(a.Entry.Name, bItem.Entry.Name, StringComparison.OrdinalIgnoreCase);
+        });
+
+        var anchors = new List<Point>(regionEntries.Count);
+        for (int i = 0; i < regionEntries.Count; i++)
+            anchors.Add(regionEntries[i].Anchor);
+
+        List<Point> placedCenters = ComputeMarkerPositions(anchors, clampBounds, MinMarkerSpacing);
+
+        for (int i = 0; i < regionEntries.Count; i++)
+        {
+            Point center = placedCenters[i];
+            var rect = new Rectangle(center.X - HalfMarker, center.Y - HalfMarker, MarkerSize, MarkerSize);
+            _drawnMarkers.Add((regionEntries[i].Entry, rect));
+        }
+
+        int mouseX = Game1.getMouseX(true);
+        int mouseY = Game1.getMouseY(true);
 
         // First draw non-hovered markers, then hovered markers on top so hovered faces are never occluded.
         var hovered = new List<(TrackedNpc Entry, Rectangle Bounds)>();
@@ -122,6 +129,175 @@ internal sealed class MapOverlayRenderer
         activeMenu.drawMouse(b);
     }
 
+    internal static List<Point> ComputeMarkerPositions(
+        IReadOnlyList<Point> anchors,
+        Rectangle clampBounds,
+        int preferredSpacing = MinMarkerSpacing)
+    {
+        var result = new List<Point>(anchors.Count);
+        if (anchors.Count == 0)
+            return result;
+
+        int minX = clampBounds.Left;
+        int maxX = clampBounds.Right;
+        int minY = clampBounds.Top;
+        int maxY = clampBounds.Bottom;
+
+        int[] spacingTiers = preferredSpacing > FallbackSpacing
+            ? new[] { preferredSpacing, FallbackSpacing, TightFallbackSpacing }
+            : new[] { preferredSpacing, TightFallbackSpacing };
+
+        for (int i = 0; i < anchors.Count; i++)
+        {
+            int ax = Math.Clamp(anchors[i].X, minX, maxX);
+            int ay = Math.Clamp(anchors[i].Y, minY, maxY);
+
+            Point chosen = new(ax, ay);
+            bool found = false;
+
+            for (int tier = 0; tier < spacingTiers.Length && !found; tier++)
+            {
+                int spacing = spacingTiers[tier];
+                if (!HasCollision(ax, ay, result, spacing))
+                {
+                    chosen = new Point(ax, ay);
+                    found = true;
+                    break;
+                }
+
+                if (TryFindNearestFreeSlot(ax, ay, minX, maxX, minY, maxY, result, spacing, out Point freeSlot))
+                {
+                    chosen = freeSlot;
+                    found = true;
+                }
+            }
+
+            result.Add(chosen);
+        }
+
+        return result;
+    }
+
+    private static bool TryFindNearestFreeSlot(
+        int ax,
+        int ay,
+        int minX,
+        int maxX,
+        int minY,
+        int maxY,
+        List<Point> placed,
+        int spacing,
+        out Point best)
+    {
+        Point bestCandidate = default;
+        long bestDistSq = long.MaxValue;
+        bool found = false;
+
+        void Consider(int rawX, int rawY)
+        {
+            int cx = Math.Clamp(rawX, minX, maxX);
+            int cy = Math.Clamp(rawY, minY, maxY);
+            long dx = cx - ax;
+            long dy = cy - ay;
+            long distSq = dx * dx + dy * dy;
+
+            if (distSq > bestDistSq)
+                return;
+
+            if (distSq == bestDistSq && found)
+            {
+                if (cy > bestCandidate.Y || (cy == bestCandidate.Y && cx >= bestCandidate.X))
+                    return;
+            }
+
+            if (HasCollision(cx, cy, placed, spacing))
+                return;
+
+            bestCandidate = new Point(cx, cy);
+            bestDistSq = distSq;
+            found = true;
+        }
+
+        // 1. Exact tangent snaps adjacent to nearby placed markers (minimizes displacement for nearby houses).
+        int nearRange = spacing * 3;
+        for (int i = 0; i < placed.Count; i++)
+        {
+            Point p = placed[i];
+            if (Math.Abs(p.X - ax) > nearRange || Math.Abs(p.Y - ay) > nearRange)
+                continue;
+
+            Consider(p.X + spacing, ay);
+            Consider(p.X - spacing, ay);
+            Consider(ax, p.Y + spacing);
+            Consider(ax, p.Y - spacing);
+
+            Consider(p.X + spacing, p.Y);
+            Consider(p.X - spacing, p.Y);
+            Consider(p.X, p.Y + spacing);
+            Consider(p.X, p.Y - spacing);
+
+            Consider(p.X + spacing, p.Y - spacing);
+            Consider(p.X - spacing, p.Y - spacing);
+            Consider(p.X + spacing, p.Y + spacing);
+            Consider(p.X - spacing, p.Y + spacing);
+        }
+
+        // 2. Expanding spiral half-step search around the anchor so dense clusters pack compactly in all directions.
+        int halfStep = Math.Max(1, spacing / 2);
+        for (int i = 0; i < SpiralHalfStepOffsets.Length; i++)
+        {
+            Point o = SpiralHalfStepOffsets[i];
+            int dx = o.X * halfStep;
+            int dy = o.Y * halfStep;
+            long idealDistSq = (long)dx * dx + (long)dy * dy;
+            // Once even unclamped radial distance exceeds our best found slot by a full spacing, we can stop.
+            if (found && idealDistSq > bestDistSq + (long)spacing * spacing)
+                break;
+
+            Consider(ax + dx, ay + dy);
+        }
+
+        best = bestCandidate;
+        return found;
+    }
+
+    private static bool HasCollision(int cx, int cy, List<Point> placed, int spacing)
+    {
+        for (int i = 0; i < placed.Count; i++)
+        {
+            if (Math.Abs(cx - placed[i].X) < spacing && Math.Abs(cy - placed[i].Y) < spacing)
+                return true;
+        }
+
+        return false;
+    }
+
+    private static Point[] BuildSpiralOffsets(int maxSteps)
+    {
+        var list = new List<Point>((maxSteps * 2 + 1) * (maxSteps * 2 + 1));
+        for (int dy = -maxSteps; dy <= maxSteps; dy++)
+        {
+            for (int dx = -maxSteps; dx <= maxSteps; dx++)
+            {
+                if (dx == 0 && dy == 0)
+                    continue;
+                list.Add(new Point(dx, dy));
+            }
+        }
+
+        list.Sort((a, b) =>
+        {
+            int da = a.X * a.X + a.Y * a.Y;
+            int db = b.X * b.X + b.Y * b.Y;
+            int cmp = da.CompareTo(db);
+            if (cmp != 0) return cmp;
+            cmp = a.Y.CompareTo(b.Y);
+            return cmp != 0 ? cmp : a.X.CompareTo(b.X);
+        });
+
+        return list.ToArray();
+    }
+
     internal static void DrawNpcMarker(SpriteBatch b, TrackedNpc entry, Rectangle bounds, bool isHovered, ModConfig config)
     {
         Texture2D pixel = Game1.staminaRect;
@@ -138,7 +314,8 @@ internal sealed class MapOverlayRenderer
                     ? new Color(255, 130, 175)
                     : new Color(84, 52, 28);
 
-        b.Draw(pixel, new Rectangle(bounds.X - 2, bounds.Y - 2, bounds.Width + 4, bounds.Height + 4), borderColor);
+        int border = isHovered ? BorderThickness + 1 : BorderThickness;
+        b.Draw(pixel, new Rectangle(bounds.X - border, bounds.Y - border, bounds.Width + border * 2, bounds.Height + border * 2), borderColor);
         b.Draw(pixel, bounds, new Color(245, 224, 182));
 
         Rectangle inner = new(bounds.X + 2, bounds.Y + 2, bounds.Width - 4, bounds.Height - 4);
