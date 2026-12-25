@@ -22,111 +22,243 @@ internal sealed class MapOverlayRenderer
     private static readonly Rectangle QuestExclamationSource = new(395, 497, 3, 8);
     private static readonly Rectangle GiftIconSource = new(147, 412, 10, 11);
 
+    internal readonly record struct TooltipNpcInfo(
+        string DisplayName,
+        bool IsMet,
+        int Hearts,
+        string LocationDisplayName,
+        bool IsBirthday,
+        bool HasActiveQuest);
+
     private readonly List<(TrackedNpc Entry, Rectangle Bounds)> _drawnMarkers = new();
 
-    public void RenderOnMap(SpriteBatch b, IClickableMenu activeMenu, MapPage mapPage, IReadOnlyList<TrackedNpc> npcs, ModConfig config)
+    public void RenderOnMap(
+        SpriteBatch b,
+        IClickableMenu activeMenu,
+        MapPage mapPage,
+        IReadOnlyList<TrackedNpc> npcs,
+        ModConfig config,
+        string? vanillaHoverText = null,
+        bool suppressMapTooltip = false)
     {
-        if (mapPage.mapRegion == null || npcs.Count == 0)
-            return;
-
-        string regionId = mapPage.mapRegion.Id;
-        Rectangle mapBounds = mapPage.mapBounds;
-        // Stardew 1.6 MapRegion.GetMapPixelBounds() stores screen-space (X, Y) but divides (Width, Height) by 4,
-        // while MapAreaPosition.GetMapPixelPosition() returns 4x screen pixels relative to (mapBounds.X, mapBounds.Y).
-        int mapScreenWidth = mapBounds.Width * 4;
-        int mapScreenHeight = mapBounds.Height * 4;
-        int margin = HalfMarker + BorderThickness + ViewportPadding;
-        int minX = mapBounds.Left + margin;
-        int maxX = Math.Max(minX, mapBounds.Left + mapScreenWidth - margin);
-        int minY = mapBounds.Top + margin;
-        int maxY = Math.Max(minY, mapBounds.Top + mapScreenHeight - margin);
-        var clampBounds = new Rectangle(minX, minY, Math.Max(0, maxX - minX), Math.Max(0, maxY - minY));
-
         _drawnMarkers.Clear();
-
-        // Filter to this map region and sort deterministically so markers never jitter between refresh ticks.
-        var regionEntries = new List<(TrackedNpc Entry, Point Anchor)>();
-        foreach (var entry in npcs)
-        {
-            if (entry.MapPixelPosition == null || !string.Equals(entry.MapRegionId, regionId, StringComparison.OrdinalIgnoreCase))
-                continue;
-
-            int anchorX = mapBounds.X + (int)MathF.Round(entry.MapPixelPosition.Value.X);
-            int anchorY = mapBounds.Y + (int)MathF.Round(entry.MapPixelPosition.Value.Y);
-            regionEntries.Add((entry, new Point(anchorX, anchorY)));
-        }
-
-        if (regionEntries.Count == 0)
-            return;
-
-        regionEntries.Sort((a, bItem) =>
-        {
-            int cmp = bItem.Entry.HasActiveQuest.CompareTo(a.Entry.HasActiveQuest);
-            if (cmp != 0) return cmp;
-            cmp = bItem.Entry.IsBirthday.CompareTo(a.Entry.IsBirthday);
-            if (cmp != 0) return cmp;
-            return string.Compare(a.Entry.Name, bItem.Entry.Name, StringComparison.OrdinalIgnoreCase);
-        });
-
-        var anchors = new List<Point>(regionEntries.Count);
-        for (int i = 0; i < regionEntries.Count; i++)
-            anchors.Add(regionEntries[i].Anchor);
-
-        List<Point> placedCenters = ComputeMarkerPositions(anchors, clampBounds, MinMarkerSpacing);
-
-        for (int i = 0; i < regionEntries.Count; i++)
-        {
-            Point center = placedCenters[i];
-            var rect = new Rectangle(center.X - HalfMarker, center.Y - HalfMarker, MarkerSize, MarkerSize);
-            _drawnMarkers.Add((regionEntries[i].Entry, rect));
-        }
-
-        int mouseX = Game1.getMouseX(true);
-        int mouseY = Game1.getMouseY(true);
-
-        // First draw non-hovered markers, then hovered markers on top so hovered faces are never occluded.
         var hovered = new List<(TrackedNpc Entry, Rectangle Bounds)>();
-        foreach (var item in _drawnMarkers)
+
+        if (mapPage.mapRegion != null && npcs.Count > 0)
         {
-            if (item.Bounds.Contains(mouseX, mouseY))
-                hovered.Add(item);
-            else
-                DrawNpcMarker(b, item.Entry, item.Bounds, isHovered: false, config);
+            string regionId = mapPage.mapRegion.Id;
+            Rectangle mapBounds = mapPage.mapBounds;
+            // Stardew 1.6 MapRegion.GetMapPixelBounds() stores screen-space (X, Y) but divides (Width, Height) by 4,
+            // while MapAreaPosition.GetMapPixelPosition() returns 4x screen pixels relative to (mapBounds.X, mapBounds.Y).
+            int mapScreenWidth = mapBounds.Width * 4;
+            int mapScreenHeight = mapBounds.Height * 4;
+            int margin = HalfMarker + BorderThickness + ViewportPadding;
+            int minX = mapBounds.Left + margin;
+            int maxX = Math.Max(minX, mapBounds.Left + mapScreenWidth - margin);
+            int minY = mapBounds.Top + margin;
+            int maxY = Math.Max(minY, mapBounds.Top + mapScreenHeight - margin);
+            var clampBounds = new Rectangle(minX, minY, Math.Max(0, maxX - minX), Math.Max(0, maxY - minY));
+
+            // Filter to this map region and sort deterministically so markers never jitter between refresh ticks.
+            var regionEntries = new List<(TrackedNpc Entry, Point Anchor)>();
+            foreach (var entry in npcs)
+            {
+                if (entry.MapPixelPosition == null || !string.Equals(entry.MapRegionId, regionId, StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                int anchorX = mapBounds.X + (int)MathF.Round(entry.MapPixelPosition.Value.X);
+                int anchorY = mapBounds.Y + (int)MathF.Round(entry.MapPixelPosition.Value.Y);
+                regionEntries.Add((entry, new Point(anchorX, anchorY)));
+            }
+
+            if (regionEntries.Count > 0)
+            {
+                regionEntries.Sort((a, bItem) =>
+                {
+                    int cmp = bItem.Entry.HasActiveQuest.CompareTo(a.Entry.HasActiveQuest);
+                    if (cmp != 0) return cmp;
+                    cmp = bItem.Entry.IsBirthday.CompareTo(a.Entry.IsBirthday);
+                    if (cmp != 0) return cmp;
+                    return string.Compare(a.Entry.Name, bItem.Entry.Name, StringComparison.OrdinalIgnoreCase);
+                });
+
+                var anchors = new List<Point>(regionEntries.Count);
+                for (int i = 0; i < regionEntries.Count; i++)
+                    anchors.Add(regionEntries[i].Anchor);
+
+                List<Point> placedCenters = ComputeMarkerPositions(anchors, clampBounds, MinMarkerSpacing);
+
+                for (int i = 0; i < regionEntries.Count; i++)
+                {
+                    Point center = placedCenters[i];
+                    var rect = new Rectangle(center.X - HalfMarker, center.Y - HalfMarker, MarkerSize, MarkerSize);
+                    _drawnMarkers.Add((regionEntries[i].Entry, rect));
+                }
+
+                int mouseX = Game1.getMouseX(true);
+                int mouseY = Game1.getMouseY(true);
+
+                // First draw non-hovered markers, then hovered markers on top so hovered faces are never occluded.
+                foreach (var item in _drawnMarkers)
+                {
+                    if (item.Bounds.Contains(mouseX, mouseY))
+                        hovered.Add(item);
+                    else
+                        DrawNpcMarker(b, item.Entry, item.Bounds, isHovered: false, config);
+                }
+
+                foreach (var item in hovered)
+                {
+                    DrawNpcMarker(b, item.Entry, item.Bounds, isHovered: true, config);
+                }
+            }
         }
 
-        foreach (var item in hovered)
+        // Draw at most ONE unified tooltip cleanly above all NPC markers (avoiding vanilla/NPC tooltip overlap).
+        bool drewTooltip = false;
+        if (!suppressMapTooltip)
         {
-            DrawNpcMarker(b, item.Entry, item.Bounds, isHovered: true, config);
-        }
-
-        // Draw crisp Stardew tooltip for hovered NPC(s).
-        if (hovered.Count > 0)
-        {
-            var sb = new StringBuilder();
+            var hoveredInfos = new List<TooltipNpcInfo>(hovered.Count);
             for (int i = 0; i < hovered.Count; i++)
             {
                 var entry = hovered[i].Entry;
-                if (i > 0)
-                    sb.AppendLine();
-
-                sb.Append(entry.DisplayName);
-                if (entry.IsMet)
-                    sb.Append($" ({entry.Hearts} Hearts)");
-
-                sb.AppendLine();
-                sb.Append("  Location: ").Append(entry.LocationDisplayName);
-
-                if (entry.IsBirthday)
-                    sb.Append("  [Birthday!]");
-                if (entry.HasActiveQuest)
-                    sb.Append("  [Quest!]");
+                hoveredInfos.Add(new TooltipNpcInfo(
+                    entry.DisplayName,
+                    entry.IsMet,
+                    entry.Hearts,
+                    entry.LocationDisplayName,
+                    entry.IsBirthday,
+                    entry.HasActiveQuest));
             }
 
-            IClickableMenu.drawHoverText(b, sb.ToString(), Game1.smallFont);
+            string tooltipText = BuildTooltipText(
+                hoveredInfos,
+                vanillaHoverText,
+                LocalizedContentManager.CurrentLanguageCode);
+
+            if (!string.IsNullOrEmpty(tooltipText))
+            {
+                IClickableMenu.drawHoverText(b, tooltipText, Game1.smallFont);
+                drewTooltip = true;
+            }
         }
 
-        // Keep cursor rendered above our custom map markers and tooltip.
-        activeMenu.drawMouse(b);
+        // Keep cursor rendered above our custom map markers and unified tooltip.
+        if (_drawnMarkers.Count > 0 || drewTooltip)
+        {
+            activeMenu.drawMouse(b);
+        }
+    }
+
+    internal static string BuildTooltipText(
+        IReadOnlyList<TooltipNpcInfo> hoveredNpcs,
+        string? vanillaHoverText,
+        LocalizedContentManager.LanguageCode language)
+    {
+        string[] vanillaLines = NormalizeTooltipLines(vanillaHoverText);
+
+        if (hoveredNpcs.Count == 0)
+            return vanillaLines.Length == 0 ? string.Empty : string.Join('\n', vanillaLines);
+
+        bool isZh = language == LocalizedContentManager.LanguageCode.zh;
+        string locationLabel = isZh ? "  地点: " : "  Location: ";
+        string birthdayBadge = isZh ? "  [生日!]" : "  [Birthday!]";
+        string questBadge = isZh ? "  [任务!]" : "  [Quest!]";
+
+        bool allMatchVanillaHeader = vanillaLines.Length > 0;
+        if (allMatchVanillaHeader)
+        {
+            string vanillaHeader = vanillaLines[0];
+            for (int i = 0; i < hoveredNpcs.Count; i++)
+            {
+                string npcLoc = (hoveredNpcs[i].LocationDisplayName ?? string.Empty).Trim();
+                if (!string.Equals(npcLoc, vanillaHeader, StringComparison.OrdinalIgnoreCase))
+                {
+                    allMatchVanillaHeader = false;
+                    break;
+                }
+            }
+        }
+
+        var sb = new StringBuilder();
+        for (int i = 0; i < hoveredNpcs.Count; i++)
+        {
+            var entry = hoveredNpcs[i];
+            if (i > 0)
+                sb.Append('\n');
+
+            sb.Append(entry.DisplayName);
+            if (entry.IsMet)
+            {
+                if (isZh)
+                    sb.Append($" ({entry.Hearts} 心)");
+                else
+                    sb.Append(entry.Hearts == 1 ? " (1 Heart)" : $" ({entry.Hearts} Hearts)");
+            }
+
+            if (entry.IsBirthday)
+                sb.Append(birthdayBadge);
+            if (entry.HasActiveQuest)
+                sb.Append(questBadge);
+
+            string npcLoc = (entry.LocationDisplayName ?? string.Empty).Trim();
+            if (!string.IsNullOrEmpty(npcLoc))
+            {
+                sb.Append('\n');
+                sb.Append(locationLabel).Append(npcLoc);
+            }
+        }
+
+        if (vanillaLines.Length > 0)
+        {
+            if (allMatchVanillaHeader)
+            {
+                // Location name is already shown under the NPC; keep only extra vanilla details (e.g. open hours).
+                if (vanillaLines.Length > 1)
+                {
+                    if (hoveredNpcs.Count > 1)
+                        sb.Append('\n');
+
+                    for (int i = 1; i < vanillaLines.Length; i++)
+                    {
+                        sb.Append('\n');
+                        if (hoveredNpcs.Count == 1)
+                            sb.Append("  ");
+                        sb.Append(vanillaLines[i]);
+                    }
+                }
+            }
+            else
+            {
+                sb.Append("\n\n");
+                for (int i = 0; i < vanillaLines.Length; i++)
+                {
+                    if (i > 0)
+                        sb.Append('\n');
+                    sb.Append(vanillaLines[i]);
+                }
+            }
+        }
+
+        return sb.ToString();
+    }
+
+    private static string[] NormalizeTooltipLines(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return Array.Empty<string>();
+
+        string normalized = text.Replace("\r\n", "\n").Replace('\r', '\n');
+        string[] rawLines = normalized.Split('\n');
+        var lines = new List<string>(rawLines.Length);
+        for (int i = 0; i < rawLines.Length; i++)
+        {
+            string trimmed = rawLines[i].Trim();
+            if (!string.IsNullOrEmpty(trimmed))
+                lines.Add(trimmed);
+        }
+
+        return lines.Count == 0 ? Array.Empty<string>() : lines.ToArray();
     }
 
     internal static List<Point> ComputeMarkerPositions(
