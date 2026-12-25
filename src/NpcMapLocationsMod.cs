@@ -15,6 +15,7 @@ public sealed class NpcMapLocationsMod : IGameHubMod
     private readonly HudTrackerRenderer _hudRenderer = new();
     private bool _scrollInitialized;
     private int _lastScrollWheelValue;
+    private string _capturedVanillaHoverText = string.Empty;
 
     public void Initialize(IGameHubHost host)
     {
@@ -63,6 +64,16 @@ public sealed class NpcMapLocationsMod : IGameHubMod
         _host.Events.ButtonPressed -= OnButtonPressed;
         _host.Events.RenderedActiveMenu -= OnRenderedActiveMenu;
         _host.Events.RenderedHud -= OnRenderedHud;
+
+        if (!string.IsNullOrEmpty(_capturedVanillaHoverText)
+            && TryGetActiveMapPage(out var mapPage)
+            && mapPage != null
+            && string.IsNullOrEmpty(mapPage.hoverText))
+        {
+            mapPage.hoverText = _capturedVanillaHoverText;
+        }
+
+        _capturedVanillaHoverText = string.Empty;
         _tracker.Clear();
     }
 
@@ -70,6 +81,7 @@ public sealed class NpcMapLocationsMod : IGameHubMod
     {
         _hudRenderer.ResetPage();
         _scrollInitialized = false;
+        _capturedVanillaHoverText = string.Empty;
         _tracker.Refresh(_config);
     }
 
@@ -77,6 +89,7 @@ public sealed class NpcMapLocationsMod : IGameHubMod
     {
         _hudRenderer.ResetPage();
         _scrollInitialized = false;
+        _capturedVanillaHoverText = string.Empty;
         _tracker.Clear();
     }
 
@@ -92,20 +105,42 @@ public sealed class NpcMapLocationsMod : IGameHubMod
 
     private void OnMenuChanged(object? sender, GhMenuChangedEventArgs e)
     {
-        if (TryGetActiveMapPage(out _))
+        _capturedVanillaHoverText = string.Empty;
+        if (TryGetActiveMapPage(out var mapPage) && mapPage != null)
+        {
             _tracker.Refresh(_config);
+            CaptureAndSuppressVanillaMapHoverText(mapPage);
+        }
     }
 
     private void OnUpdateTicked(object? sender, GhUpdateTickedEventArgs e)
     {
         if (!Game1.hasLoadedGame)
+        {
+            _capturedVanillaHoverText = string.Empty;
             return;
+        }
+
+        if (TryGetActiveMapPage(out var mapPage) && mapPage != null)
+            CaptureAndSuppressVanillaMapHoverText(mapPage);
+        else
+            _capturedVanillaHoverText = string.Empty;
 
         HandleHudScrollWheel();
 
         // Refresh at 4 Hz (every 15 ticks) for smooth live map tracking without overhead.
         if (e.IsMultipleOf(15))
             _tracker.Refresh(_config);
+    }
+
+    private void CaptureAndSuppressVanillaMapHoverText(MapPage mapPage)
+    {
+        // MapPage.performHoverAction() runs during Game1._update before UpdateTicked, whereas
+        // MapPage.drawTooltip() runs during Game1._draw before RenderedActiveMenu. Capturing and
+        // clearing hoverText here stops vanilla from drawing location tooltips beneath NPC icons
+        // or colliding with our NPC hover tooltip; MapOverlayRenderer renders one unified tooltip.
+        _capturedVanillaHoverText = mapPage.hoverText ?? string.Empty;
+        mapPage.hoverText = string.Empty;
     }
 
     private void OnButtonPressed(object? sender, GhButtonEventArgs e)
@@ -236,7 +271,15 @@ public sealed class NpcMapLocationsMod : IGameHubMod
         if (sb == null)
             return;
 
-        _mapRenderer.RenderOnMap(sb, Game1.activeClickableMenu, mapPage, _tracker.Tracked, _config);
+        bool suppressMapTooltip = Game1.activeClickableMenu is GameMenu gm && !string.IsNullOrEmpty(gm.hoverText);
+        _mapRenderer.RenderOnMap(
+            sb,
+            Game1.activeClickableMenu,
+            mapPage,
+            _tracker.Tracked,
+            _config,
+            _capturedVanillaHoverText,
+            suppressMapTooltip);
     }
 
     private void OnRenderedHud(object? sender, GhRenderedEventArgs e)
@@ -296,6 +339,9 @@ public sealed class NpcMapLocationsMod : IGameHubMod
     {
         mapPage = null;
         var menu = Game1.activeClickableMenu;
+        if (menu == null || menu.GetChildMenu() != null)
+            return false;
+
         if (menu is MapPage directMap)
         {
             mapPage = directMap;
