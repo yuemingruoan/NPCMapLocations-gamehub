@@ -331,7 +331,7 @@ internal sealed class NpcTracker
         if (!string.IsNullOrEmpty(trimmedRaw))
             return HumanizeInternalName(trimmedRaw);
 
-        return "Unknown";
+        return ModI18n.Get("common.unknown", "Unknown", language);
     }
 
     private static string? LookupNpcDisplayName(string npcName)

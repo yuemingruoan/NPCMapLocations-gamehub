@@ -160,7 +160,7 @@ internal sealed class HudTrackerRenderer
         int curY = y + Padding;
 
         string locName = NpcTracker.GetFriendlyLocationName(playerLoc);
-        string title = TruncateToWidth($"NPC Tracker - {locName}", font, 0.84f, contentWidth);
+        string title = TruncateToWidth(ModI18n.Format("hud.title", "NPC Tracker - {0}", locName), font, 0.84f, contentWidth);
         Utility.drawTextWithShadow(b, title, font, new Vector2(x + Padding, curY), Game1.textColor, 0.84f);
         curY += HeaderHeight - 4;
 
@@ -170,7 +170,7 @@ internal sealed class HudTrackerRenderer
 
         if (slice.Count == 0)
         {
-            Utility.drawTextWithShadow(b, "No villagers tracked", font, new Vector2(x + Padding, curY), Color.DimGray, 0.8f);
+            Utility.drawTextWithShadow(b, ModI18n.Get("hud.empty", "No villagers tracked"), font, new Vector2(x + Padding, curY), Color.DimGray, 0.8f);
             curY += RowHeight;
         }
         else
@@ -186,7 +186,11 @@ internal sealed class HudTrackerRenderer
                 b.Draw(Game1.staminaRect, new Rectangle(iconRect.X - 1, iconRect.Y - 1, iconRect.Width + 2, iconRect.Height + 2), new Color(84, 52, 28));
                 MapOverlayRenderer.DrawNpcHead(b, entry.Npc, iconRect, config.UseSpriteMugshots);
 
-                string badge = entry.HasActiveQuest ? "[!] " : entry.IsBirthday ? "[B] " : "";
+                string badge = entry.HasActiveQuest
+                    ? ModI18n.Get("hud.badge.quest", "[!] ")
+                    : entry.IsBirthday
+                        ? ModI18n.Get("hud.badge.birthday", "[B] ")
+                        : "";
                 string info;
                 Color textColor;
 
@@ -194,12 +198,12 @@ internal sealed class HudTrackerRenderer
                 {
                     int tiles = (int)Math.Round(Math.Sqrt(item.DistSq));
                     string dir = GetDirectionTag(playerTile, entry.Tile);
-                    info = $"{badge}{entry.DisplayName} ({dir} {tiles}t)";
+                    info = ModI18n.Format("hud.same_loc", "{0}{1} ({2} {3}t)", badge, entry.DisplayName, dir, tiles);
                     textColor = new Color(32, 108, 42);
                 }
                 else
                 {
-                    info = $"{badge}{entry.DisplayName} - {entry.LocationDisplayName}";
+                    info = ModI18n.Format("hud.other_loc", "{0}{1} - {2}", badge, entry.DisplayName, entry.LocationDisplayName);
                     textColor = entry.HasActiveQuest
                         ? new Color(168, 92, 0)
                         : entry.IsBirthday
@@ -230,7 +234,7 @@ internal sealed class HudTrackerRenderer
 
             int firstItem = slice.StartIndex + 1;
             int lastItem = slice.StartIndex + slice.Count;
-            string pageText = $"Page {slice.PageIndex + 1}/{slice.TotalPages} ({firstItem}-{lastItem} / {prioritized.Count})";
+            string pageText = ModI18n.Format("hud.page", "Page {0}/{1} ({2}-{3} / {4})", slice.PageIndex + 1, slice.TotalPages, firstItem, lastItem, prioritized.Count);
             float pageScale = 0.74f;
             Vector2 pageSizePx = font.MeasureString(pageText) * pageScale;
             float centerX = x + Padding + btnW + ((contentWidth - btnW * 2) - pageSizePx.X) * 0.5f;
@@ -239,7 +243,7 @@ internal sealed class HudTrackerRenderer
             string toggleLabel = FormatKeyLabel(config.ResolveToggleButton());
             string prevLabel = FormatKeyLabel(config.ResolvePrevPageButton());
             string nextLabel = FormatKeyLabel(config.ResolveNextPageButton());
-            string hint = TruncateToWidth($"[{toggleLabel}] Hide | {prevLabel}/{nextLabel} or Wheel: Page", font, 0.68f, contentWidth);
+            string hint = TruncateToWidth(ModI18n.Format("hud.hint.paged", "[{0}] Hide | {1}/{2} or Wheel: Page", toggleLabel, prevLabel, nextLabel), font, 0.68f, contentWidth);
             Utility.drawTextWithShadow(b, hint, font, new Vector2(x + Padding, footerTop + PagerBarHeight + 1), new Color(110, 78, 48), 0.68f);
         }
         else
@@ -248,7 +252,7 @@ internal sealed class HudTrackerRenderer
             NextButtonBounds = Rectangle.Empty;
 
             string toggleLabel = FormatKeyLabel(config.ResolveToggleButton());
-            string footer = TruncateToWidth($"[{toggleLabel}] Toggle  |  Total {prioritized.Count}", font, 0.72f, contentWidth);
+            string footer = TruncateToWidth(ModI18n.Format("hud.hint.single", "[{0}] Toggle  |  Total {1}", toggleLabel, prioritized.Count), font, 0.72f, contentWidth);
             Utility.drawTextWithShadow(b, footer, font, new Vector2(x + Padding, footerTop + 2), new Color(110, 78, 48), 0.72f);
         }
     }
@@ -325,11 +329,12 @@ internal sealed class HudTrackerRenderer
         int dx = to.X - from.X;
         int dy = to.Y - from.Y;
         if (Math.Abs(dx) <= 2 && Math.Abs(dy) <= 2)
-            return "Here";
+            return ModI18n.Get("dir.here", "Here");
 
-        string ns = dy < -2 ? "N" : dy > 2 ? "S" : "";
-        string ew = dx < -2 ? "W" : dx > 2 ? "E" : "";
-        return ns + ew;
+        string ns = dy < -2 ? "n" : dy > 2 ? "s" : "";
+        string ew = dx < -2 ? "w" : dx > 2 ? "e" : "";
+        string code = ns + ew;
+        return ModI18n.Get($"dir.{code}", code.ToUpperInvariant());
     }
 
     private static string TruncateToWidth(string text, SpriteFont font, float scale, int maxPixelWidth)
