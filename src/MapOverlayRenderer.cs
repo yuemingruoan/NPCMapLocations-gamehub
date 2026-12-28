@@ -160,10 +160,9 @@ internal sealed class MapOverlayRenderer
         if (hoveredNpcs.Count == 0)
             return vanillaLines.Length == 0 ? string.Empty : string.Join('\n', vanillaLines);
 
-        bool isZh = language == LocalizedContentManager.LanguageCode.zh;
-        string locationLabel = isZh ? "  地点: " : "  Location: ";
-        string birthdayBadge = isZh ? "  [生日!]" : "  [Birthday!]";
-        string questBadge = isZh ? "  [任务!]" : "  [Quest!]";
+        string locationLabel = ModI18n.Get("tooltip.location", "  Location: ", language);
+        string birthdayBadge = ModI18n.Get("tooltip.birthday", "  [Birthday!]", language);
+        string questBadge = ModI18n.Get("tooltip.quest", "  [Quest!]", language);
 
         bool allMatchVanillaHeader = vanillaLines.Length > 0;
         if (allMatchVanillaHeader)
@@ -190,10 +189,9 @@ internal sealed class MapOverlayRenderer
             sb.Append(entry.DisplayName);
             if (entry.IsMet)
             {
-                if (isZh)
-                    sb.Append($" ({entry.Hearts} 心)");
-                else
-                    sb.Append(entry.Hearts == 1 ? " (1 Heart)" : $" ({entry.Hearts} Hearts)");
+                sb.Append(entry.Hearts == 1
+                    ? ModI18n.FormatFor(language, "tooltip.heart_single", " (1 Heart)", entry.Hearts)
+                    : ModI18n.FormatFor(language, "tooltip.heart_plural", " ({0} Hearts)", entry.Hearts));
             }
 
             if (entry.IsBirthday)

@@ -1,6 +1,6 @@
 {
   "manifest": "mod.json",
-  "out": "dist/com.gamehub.stardew.npc_map_locations-1.0.4.zip",
+  "out": "dist/com.gamehub.stardew.npc_map_locations-1.0.5.zip",
   "files": [
     {
       "from": "NPCMapLocations.ghmod.dll",
@@ -9,6 +9,10 @@
     {
       "from": "config.json",
       "to": "config.json"
+    },
+    {
+      "from": "i18n",
+      "to": "i18n"
     },
     {
       "from": "LICENSE",

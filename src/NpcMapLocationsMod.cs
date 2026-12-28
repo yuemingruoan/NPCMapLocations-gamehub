@@ -20,6 +20,7 @@ public sealed class NpcMapLocationsMod : IGameHubMod
     public void Initialize(IGameHubHost host)
     {
         _host = host ?? throw new ArgumentNullException(nameof(host));
+        ModI18n.Initialize(_host.ModDirectory);
         _config = _host.Config.Read<ModConfig>();
 
         _host.Events.SaveLoaded += OnSaveLoaded;
@@ -303,7 +304,9 @@ public sealed class NpcMapLocationsMod : IGameHubMod
         {
             _tracker.Refresh(_config);
             Game1.addHUDMessage(HUDMessage.ForCornerTextbox(
-                _config.ShowMinimap ? "NPC Tracker: Shown" : "NPC Tracker: Hidden"));
+                _config.ShowMinimap
+                    ? ModI18n.Get("hud.toast.shown", "NPC Tracker: Shown")
+                    : ModI18n.Get("hud.toast.hidden", "NPC Tracker: Hidden")));
         }
     }
 
